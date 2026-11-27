@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Jeff Browser — live decision trace</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #141922; --panel2: #1b2230; --line: #273041;
+    --txt: #dbe4f0; --dim: #8b98ad; --accent: #6ee7b7; --accent2: #60a5fa;
+    --warn: #fbbf24; --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt);
+         font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  header h1 b { color: var(--accent); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #475569; }
+  .dot.live { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .badge { border: 1px solid var(--line); background: var(--panel2); color: var(--dim);
+           border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+  .badge b { color: var(--txt); font-weight: 600; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; padding: 14px 18px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; }
+  /* feed */
+  #feed { overflow-y: auto; max-height: calc(100vh - 120px); display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .ev { background: var(--panel); border: 1px solid var(--line); border-left-width: 3px; border-radius: 8px; padding: 9px 11px; animation: pop .25s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
+  .ev.decision { border-left-color: var(--accent2); }
+  .ev.action { border-left-color: var(--accent); }
+  .ev.model { border-left-color: #c084fc; }
+  .ev.risk { border-left-color: var(--warn); }
+  .ev.head { border-left-color: #f472b6; }
+  .ev-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .ev-id { font-weight: 650; font-size: 13px; }
+  .chip { font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+  .chip.choice { color: #93c5fd; border-color: #1d4ed8; }
+  .chip.noul { color: #fca5a5; border-color: #991b1b; }
+  .chip.score { color: #fcd34d; border-color: #a16207; }
+  .ms { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; }
+  .ask { color: var(--dim); font-size: 12.5px; margin: 4px 0 6px; }
+  .opts { display: grid; gap: 3px; }
+  .opt { display: grid; grid-template-columns: 150px 1fr 34px; gap: 8px; align-items: center; font-size: 12px; }
+  .opt.cur { color: var(--txt); }
+  .bar { height: 7px; border-radius: 4px; background: var(--panel2); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent2), #93c5fd); }
+  .opt.cur .bar i { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .opt .p { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  .note { color: var(--dim); font-size: 12.5px; }
+  .note.ok { color: var(--accent); }
+  .note.bad { color: var(--err); }
+  .row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--line); font-variant-numeric: tabular-nums; }
+  .row:last-child { border-bottom: none; }
+  .row b { color: var(--accent); }
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+  .kpi { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+  .kpi .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 11px; color: var(--dim); }
+  svg.spark { width: 100%; height: 44px; display: block; }
+  .legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  #actionsList { font-size: 12px; display: grid; gap: 2px; }
+  #actionsList div { display: flex; gap: 6px; align-items: baseline; }
+  #actionsList .step { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .url { font-size: 11px; color: var(--accent2); word-break: break-all; }
+  .empty { color: var(--dim); font-size: 12px; padding: 20px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="dot" id="dot"></div>
+  <h1><b>Jeff</b> Browser · live decision trace</h1>
+  <span class="badge" id="bTask"><b>task</b> —</span>
+  <span class="badge" id="bBackend"><b>backend</b> —</span>
+  <span class="badge" id="bDriver"><b>driver</b> —</span>
+</header>
+
+<main>
+  <!-- LEFT: live feed -->
+  <section class="card">
+    <h2>Live actions &amp; decisions (SSE)</h2>
+    <div id="feed"><div class="empty" id="empty">waiting for events — run:
+      <code>node src/cli.js run --task "..." --serve</code></div></div>
+  </section>
+
+  <!-- RIGHT: statistics -->
+  <aside style="display:grid; gap:12px; align-content:start">
+    <section class="card">
+      <h2>Statistics</h2>
+      <div class="kpis">
+        <div class="kpi"><div class="v" id="sDecisions">0</div><div class="l">decisions</div></div>
+        <div class="kpi"><div class="v" id="sModel">0</div><div class="l">model calls</div></div>
+        <div class="kpi"><div class="v" id="sRatio">–</div><div class="l">dec:model</div></div>
+        <div class="kpi"><div class="v" id="sSteps">0</div><div class="l">steps</div></div>
+        <div class="kpi"><div class="v" id="sAvg">–</div><div class="l">avg ms</div></div>
+        <div class="kpi"><div class="v" id="sP95">–</div><div class="l">p95 ms</div></div>
+      </div>
+      <div class="row"><span>decisions sum</span><b id="sSumMs">0ms</b></div>
+      <div class="row"><span>model ms</span><b id="sModelMs">0ms</b></div>
+      <div class="row"><span>est. out tokens</span><b id="sTokens">0</b></div>
+      <div class="row"><span>wall clock</span><b id="sWall">0s</b></div>
+      <div class="row"><span>ask-human gates</span><b id="sAsk">0</b></div>
+    </section>
+
+    <section class="card">
+      <h2>Decision latency (ms)</h2>
+      <div class="legend"><span id="sparkLatLabel">–</span></div>
+      <svg class="spark" id="sparkLat" viewBox="0 0 300 44" preserveAspectRatio="none"></svg>
+    </section>
+    <section class="card">
+      <h2>Confidence of top picks</h2>
+      <div class="legend"><span id="sparkConfLabel">–</span></div>
+      <svg class="spark" id="sparkConf" viewBox="0 0 300 44" preserveAspectRatio="none"></svg>
+    </section>
+
+    <section class="card">
+      <h2>Current page</h2>
+      <div id="curTitle" class="note">—</div>
+      <div id="curUrl" class="url">—</div>
+    </section>
+
+    <section class="card">
+      <h2>Actions taken</h2>
+      <div id="actionsList"><div class="empty">none yet</div></div>
+    </section>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const feed = $('feed'), emptyEl = $('empty');
+const latSeries = [], confSeries = [];
+let runStart = null, wallTimer = null;
+
+const es = new EventSource('/events');
+es.addEventListener('hello', (e) => {
+  $('dot').classList.add('live');
+  const hello = JSON.parse(e.data);
+  if (hello.stats) renderStats(hello.stats);
+  if (hello.journal) console.log('journal:', hello.journal);
+});
+es.addEventListener('e', (e) => {
+  const evt = JSON.parse(e.data);
+  handle(evt);
+});
+es.onerror = () => $('dot').classList.remove('live');
+
+function handle(evt) {
+  if (evt.type === 'run:start') {
+    $('bTask').innerHTML = `<b>task</b> ${esc(evt.task)}`;
+    $('bBackend').innerHTML = `<b>backend</b> ${evt.backend}`;
+    $('bDriver').innerHTML = `<b>driver</b> ${evt.driver}`;
+    runStart = evt.ts;
+    clearInterval(wallTimer);
+    wallTimer = setInterval(() => { if (runStart) $('sWall').textContent = ((Date.now() - runStart) / 1000).toFixed(1) + 's'; }, 250);
+  }
+  if (evt.type === 'answer') appendCard('head', 'answer', `final answer`, null, evt.text);
+  if (evt.type === 'run:end') {
+    appendCard('head', 'run:end', `session complete`, `wall ${(evt.wallMs / 1000).toFixed(1)}s`, `steps ${evt.steps} · final URL ${esc(evt.finalUrl)}`);
+    $('dot').classList.remove('live');
+  }
+  if (evt.type === 'decision') {
+    appendCard('decision', evt.id, evt.ask, `${evt.ms}ms`, evt.options, evt);
+    if (typeof evt.ms === 'number') push(latSeries, evt.ms, $('sparkLat'), (v) => String(v));
+    if (typeof evt.prob === 'number') push(confSeries, Math.round(evt.prob * 1000) / 1000, $('sparkConf'), (v) => (v * 100).toFixed(0) + '%');
+  }
+  if (evt.type === 'action') {
+    appendCard('action', evt.action, evt.note || '', `${evt.ms}ms`, evt);
+  }
+  if (evt.type === 'model') {
+    appendCard('model', 'model', evt.note || 'generation', `${evt.ms}ms · ~${evt.outTokens} tok`, evt.model || '');
+  }
+  if (evt.type === 'ask_human') appendCard('risk', 'ask_human', evt.reason || '', '', `${evt.action} blocked`);
+  if (evt.type === 'warn') appendCard('risk', 'warn', evt.message, '', '');
+}
+
+function appendCard(kind, title, body, ms, extra) {
+  if (emptyEl) emptyEl.remove();
+  const el = document.createElement('div');
+  el.className = 'ev ' + kind;
+  let inner = `<div class="ev-top"><span class="ev-id">${esc(title)}</span>`;
+  if (extra && extra.kind) inner += `<span class="chip ${extra.kind}">${extra.kind}</span>`;
+  if (extra && extra.answer != null) inner += `<span class="chip">→ ${esc(String(extra.answer))} ${fmtP(extra.prob)}</span>`;
+  if (ms) inner += `<span class="ms">${esc(ms)}</span>`;
+  inner += `</div>`;
+  if (body) inner += `<div class="ask">${esc(body)}</div>`;
+  if (extra && extra.options) {
+    inner += `<div class="opts">`;
+    extra.options.slice(0, 4).forEach((o) => {
+      const cur = String(o.key) === String(extra.answer);
+      inner += `<div class="opt${cur ? ' cur' : ''}"><span>${esc(o.label)}</span><div class="bar"><i style="width:${Math.round(o.p * 100)}%"></i></div><span class="p">${fmtP(o.p)}</span></div>`;
+    });
+    inner += `</div>`;
+  }
+  if (extra && extra.url) inner += `<div class="url">${esc(extra.url)}</div>`;
+  if (extra && extra.action !== undefined && kind === 'action') {
+    inner += `<div class="note ${extra.ok ? 'ok' : 'bad'}">${extra.ok ? '✓ executed' : '✗ failed'}${extra.grew ? ' · content grew' : ''}</div>`;
+  }
+  if (extra && extra.step) inner += `<div class="note">step ${extra.step}</div>`;
+  el.innerHTML = inner;
+  feed.prepend(el);
+  while (feed.children.length > 200) feed.lastChild.remove();
+}
+
+function renderStats(s) {
+  $('sDecisions').textContent = s.decisions;
+  $('sModel').textContent = s.modelCalls;
+  $('sRatio').textContent = s.modelCalls ? `${s.ratio}:1` : (s.decisions ? `${s.decisions}:` : '–');
+  $('sSteps').textContent = s.steps;
+  $('sAvg').textContent = s.latency.avg ? s.latency.avg + 'ms' : '–';
+  $('sP95').textContent = s.latency.p95 ? s.latency.p95 + 'ms' : '–';
+  $('sSumMs').textContent = s.latency.decisionMs + 'ms';
+  $('sModelMs').textContent = s.modelMs + 'ms';
+  $('sTokens').textContent = s.estTokensOut;
+  $('sWall').textContent = (s.wallMs / 1000).toFixed(1) + 's';
+  $('sAsk').textContent = s.askHuman;
+  $('curTitle').textContent = s.currentTitle || '—';
+  $('curUrl').textContent = s.currentUrl || '—';
+  const acts = $('actionsList');
+  if (s.actions.length) {
+    acts.innerHTML = s.actions.map((a) =>
+      `<div><span class="step">${a.step}.</span><span class="${a.ok ? 'ok' : 'bad'}">${a.ok ? '✓' : '✗'}</span><span>${esc(a.action)}</span><span class="ms" style="color:var(--dim)">${a.ms}ms</span></div>`
+    ).join('');
+  }
+}
+
+function push(series, value, svg, label) {
+  series.push(value);
+  if (series.length > 60) series.shift();
+  const min = Math.min(...series), max = Math.max(...series), range = (max - min) || 1;
+  const denom = series.length > 1 ? series.length - 1 : 1;
+  const pts = series.map((v, i) => {
+    const x = (i / denom) * 300;
+    const y = 40 - ((v - min) / range) * 34;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="${svg.id === 'sparkLat' ? '#60a5fa' : '#6ee7b7'}" stroke-width="2"/>`;
+  const lbl = document.getElementById(svg.id === 'sparkLat' ? 'sparkLatLabel' : 'sparkConfLabel');
+  lbl.textContent = `last ${series.length} · ${label(value)}`;
+}
+
+function fmtP(p) { return Math.round((p ?? 0) * 100) + '%'; }
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "jeff-browser",
+  "version": "0.1.0",
+  "description": "Live decision trace + stats dashboard for a Jeff-driven browsing agent. Zero dependencies.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "demo": "node src/cli.js demo",
+    "serve": "node src/cli.js serve",
+    "run": "node src/cli.js run",
+    "replay": "node src/cli.js replay"
+  }
+}
